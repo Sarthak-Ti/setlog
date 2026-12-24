@@ -16,11 +16,19 @@ Sync runs after edits, on reconnect, on returning to the app, and once a minute 
 
 The service worker and manifest are scoped to /setlog/. They do not control the existing academic website. Open online once and wait for Settings to say the offline app is ready. The timer catches up after locking your phone, but background chime/vibration is browser-dependent.
 
+## Earlier versions
+
+**Settings → Earlier versions** lists copies of the notebook. The first change of each day keeps the notebook as that day started, for the last 30 days used. Another 10 copies come from moments just before something large: restoring a backup, merging exercises, deleting a session, choosing a side in a sync conflict, or going back a version. Opening a copy shows which sessions would go and which would return. Restoring one offers Undo, keeps the present notebook first, and syncs to other devices like any other change.
+
+Copies stay on the device that made them, in their own IndexedDB database (`setlog-versions`), and clearing the browser's data removes them. They are not a replacement for an exported backup. Failing to keep a copy never blocks saving. If the saved notebook can't be opened, the same list and **Restore backup** are offered instead, and the unreadable record is set aside under `<account>:damaged`.
+
 ## Workout logging
 
 Checking off a strength set carries its weight to the next unfinished set of that exercise, including over a previous-workout suggestion. A weight you explicitly edited in the current session is preserved. Reps and completed sets stay unchanged; unchecking a set does not carry its weight forward.
 
 Before finishing a strength workout, use **Add cardio** below the exercises. Its fields save with the unfinished workout across reloads. **Finish workout** saves strength and cardio together. Cardio days and additional cardio share the same choices: Run, Elliptical, or **Other** for any type you name. Types you have logged stay in the list, and the last one used is selected first. Each supports duration, optional distance in your selected unit, and optional average heart rate. Older “Zone 2 Elliptical” entries are read as Elliptical. Extra cardio is a linked history session and syncs, exports, and contributes to daily totals without advancing the queue again.
+
+Tap an exercise's name to open its page with its chart, history, note and settings; the back arrow returns to the same place in the workout.
 
 Use **⋯ → Open last workout** on Today, any History row, or an exercise's session list to edit saved sets, notes, or cardio. You can correct the date or delete the session. Changes leave a workout in progress and the queue in place; an untouched next workout refreshes its suggestions. If another device changes the same session while the editor is open, reopen it before saving.
 
@@ -52,4 +60,14 @@ The SQL schema is in supabase/001_notebooks.sql. It has already been applied. su
 
 ## Development and deployment
 
-Use Node 24 and the pinned pnpm version. Run pnpm install --frozen-lockfile, pnpm test, pnpm build, and pnpm dev. Push main to run tests, build, and deploy through GitHub Pages. Production configuration is public/cloud-config.json; it accepts only a Supabase public URL and publishable key. The separate repository leaves Sarthak-Ti.github.io unchanged.
+Use Node 24 and the pinned pnpm version. Run `pnpm install --frozen-lockfile`, then `pnpm dev`.
+
+- `pnpm test` checks the notebook logic in `lib/`.
+- `pnpm build`, then `pnpm test:browser`, drives the built app in Chromium and in WebKit, the iPhone's engine. Sync is tested with several devices sharing a stand-in for Supabase (`tests/browser/cloud.ts`), so nothing reaches the real one. Locally, Chromium tests use the installed Microsoft Edge; WebKit needs `pnpm exec playwright install webkit` once.
+- `pnpm format` applies Prettier.
+
+Pushing main runs all of these and deploys through GitHub Pages only if they pass. The version shown in Settings comes from `package.json`.
+
+`lib/notebook/` holds the notebook's rules by topic, all exported from `lib/workouts.ts`. `hooks/` holds the open notebook, the rest timer and the actions; `components/workout-app.tsx` puts the screens together.
+
+Production configuration is public/cloud-config.json; it accepts only a Supabase public URL and publishable key. The separate repository leaves Sarthak-Ti.github.io unchanged.

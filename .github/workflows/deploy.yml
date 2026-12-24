@@ -26,6 +26,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm build
+      # Nothing is published unless the built app also passes in Chromium and iPhone's WebKit.
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: pnpm test:browser
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

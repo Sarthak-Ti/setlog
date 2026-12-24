@@ -1,0 +1,9 @@
+dist/
+node_modules/
+pnpm-lock.yaml
+supabase/
+public/
+.test-runtime/
+*.md
+test-results/
+playwright-report/

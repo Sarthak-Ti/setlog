@@ -1,0 +1,2 @@
+# The same bytes on every machine, so builds here and on GitHub match.
+* text=auto eol=lf

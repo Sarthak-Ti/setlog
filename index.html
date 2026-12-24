@@ -1,1 +1,26 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/><meta name="theme-color" content="#f2f4f8"/><script>try{var t=localStorage.getItem('setlog-theme');if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');document.querySelector('meta[name=theme-color]').content='#0e1117'}}catch(e){}</script><meta name="description" content="Plan your split, log your sets, and see your progress. Works offline."/><link rel="icon" href="%BASE_URL%favicon.svg"/><link rel="apple-touch-icon" href="%BASE_URL%icon-192.png"/><link rel="manifest" href="%BASE_URL%manifest.webmanifest"/><title>Setlog</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#f2f4f8" />
+    <script>
+      try {
+        var t = localStorage.getItem('setlog-theme');
+        if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+          document.querySelector('meta[name=theme-color]').content = '#0e1117';
+        }
+      } catch (e) {}
+    </script>
+    <meta name="description" content="Plan your split, log your sets, and see your progress. Works offline." />
+    <link rel="icon" href="%BASE_URL%favicon.svg" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icon-192.png" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <title>Setlog</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
