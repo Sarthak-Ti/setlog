@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addExercise, allPlans, backupJSON, chooseWorkout, deletePlan, exerciseInUse, finishWorkout, freshDays, initialState, mergeExercises, parseBackup, parseState, queuePlanDay, restartPlan, savePlan, updateExercise, usePlan, type AppState } from '../lib/workouts.ts';
+import { addExercise, allPlans, backupJSON, chooseWorkout, deletePlan, exerciseInUse, finishWorkout, freshDays, initialState, mergeExercises, overallPlan, parseBackup, parseState, queuePlanDay, restartPlan, savePlan, setPerHand, updateExercise, usePlan, type AppState } from '../lib/workouts.ts';
 import { guessMuscles, muscles } from '../lib/muscles.ts';
 import { loggedVolume, plannedVolume, musclesOf } from '../lib/volume.ts';
 import { mergeNotebooks, SyncConflict } from '../lib/sync-merge.ts';
@@ -95,4 +95,21 @@ test('plan edits on one device merge with notes on another; clearing plans carri
  assert.equal(merged.library[1].note,'a');assert.equal(allPlans(merged).length,1);
  const first=initialState(),{otherPlans,...cleared}=base;assert.equal(allPlans(mergeNotebooks(base,base,cleared as AppState)).length,1);
  assert.throws(()=>mergeNotebooks(first,upper(first),savePlan(first,{id:'p9',name:'Other',days:[day('push-a','ex-1')]})),SyncConflict);
+});
+
+test('weight can switch between per hand and total across every logged session', () => {
+ let s=initialState();const id=s.library.find(e=>e.name==='Overhead Shoulder Press')!.id;
+ const item=s.queue.find(q=>s.templates.find(t=>t.id===q.templateId)!.exercises.some(e=>e.exerciseId===id))!,dayId=overallPlan(s).find(d=>d.templateId===item.templateId)!.id;
+ for(let i=0;i<2;i++){s=chooseWorkout(s,s.queue.find(q=>q.templateId===item.templateId)?.id??restartPlan(s,dayId).queue[0].id);s={...s,draft:{...s.draft!,entries:s.draft!.entries.map(e=>({...e,sets:e.sets.map(x=>({...x,weight:130,completed:true}))}))}};s=finishWorkout(s);if(!s.queue.some(q=>q.templateId===item.templateId))s=restartPlan(s,dayId);}
+ // A merged duplicate keeps its own id in the log, and has to follow.
+ const added=addExercise(s,'Shoulder machine');s=setPerHand(added.state,added.id,true);
+ s={...s,history:s.history.map((h,i)=>i?h:{...h,entries:h.entries.map(e=>e.exerciseId===id?{...e,exerciseId:added.id}:e)})};s=mergeExercises(s,added.id,id);s=updateExercise(s,id,{note:'seat 4'});
+ s=chooseWorkout(s,s.queue.find(q=>q.templateId===item.templateId)!.id);
+ const mine=(x:typeof s)=>[...x.history,x.draft!].flatMap(h=>h.entries).filter(e=>[id,added.id].includes(e.exerciseId));
+ assert.equal(mine(s).length,3);assert.ok(mine(s).every(e=>e.perHand));
+ const next=setPerHand(s,id,false);
+ assert.ok(mine(next).every(e=>!e.perHand));assert.deepEqual(mine(next).map(e=>e.sets),mine(s).map(e=>e.sets));
+ assert.equal(next.library.find(e=>e.id===id)!.note,'seat 4');
+ const others=(x:typeof s)=>x.history.flatMap(h=>h.entries).filter(e=>![id,added.id].includes(e.exerciseId));assert.deepEqual(others(next),others(s));
+ assert.deepEqual(setPerHand(next,id,true),s);assert.deepEqual(parseState(JSON.parse(JSON.stringify(next))),JSON.parse(JSON.stringify(next)));
 });

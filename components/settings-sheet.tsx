@@ -25,7 +25,7 @@ export function SettingsSheet({state,offlineReady,persistent,installPrompt,onClo
    <Toggle label="Protect saved data" detail={persistent?'Your browser will keep Setlog’s data.':'Ask your browser not to clear it.'} checked={persistent} disabled={persistent} onChange={onPersist}/></section>
   <section><h3 className="section-title">App</h3>{installPrompt?<Button variant="outline" className="w-full" onClick={onInstall}><Smartphone size={18}/>Add to home screen</Button>:<div className="choices"><button type="button" className="choice" aria-expanded={install} onClick={()=>setInstall(!install)}><span className="choice-icon"><Smartphone size={20}/></span><span className="flex-1">Add to home screen</span><ChevronRight size={17} className={install?'rotate-90':''}/></button></div>}
    {install&&<p className="hint">On iPhone, open Setlog in Safari, tap Share, then Add to Home Screen. On Android, use your browser’s Install app option.</p>}
-   <p className="hint mt-3">{offlineReady?'Ready to use offline.':'Open online once to use Setlog offline.'} Version 2.3 · {activeExercises(state).length} exercises · {state.history.length} sessions</p></section>
+   <p className="hint mt-3">{offlineReady?'Ready to use offline.':'Open online once to use Setlog offline.'} Version 2.3.1 · {activeExercises(state).length} exercises · {state.history.length} sessions</p></section>
  </div></Sheet>;
 }
 export function TimerSheet({state,onClose,onStart,onChange}:{state:AppState;onClose:()=>void;onStart:(seconds:number)=>void;onChange:(change:Partial<Settings>)=>void}){

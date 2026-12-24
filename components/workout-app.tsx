@@ -18,7 +18,7 @@ import { prettyDate } from '@/lib/format';
 import { loadState, currentSync, storageScope } from '@/lib/storage';
 import { equal } from '@/lib/sync-merge';
 import { useSyncStatus } from './cloud-panel';
-import { activeExercises, canonicalExerciseId, saveDraftRoutine, restartPlan, mergeExercises, updateSavedSession, deleteExercise, deleteSession, errorText, renameExercise, addExercise, allPlans, deletePlan, savePlan, updateExercise, usePlan, type Plan, type PlanDay } from '@/lib/workouts';
+import { activeExercises, canonicalExerciseId, saveDraftRoutine, restartPlan, mergeExercises, updateSavedSession, deleteExercise, deleteSession, errorText, renameExercise, addExercise, allPlans, deletePlan, savePlan, updateExercise, setPerHand, usePlan, type Plan, type PlanDay } from '@/lib/workouts';
 const ExercisePicker=lazy(()=>import('./exercise-picker'));
 const WorkoutPicker=lazy(()=>import('./workout-picker'));
 const ExerciseLibrary=lazy(()=>import('./exercise-library'));
@@ -160,7 +160,13 @@ export default function WorkoutApp(){
  const activeTimer=!!state.timer.endsAt||state.timer.pausedRemaining!==null||restDone;
  const options=state.draft?.entries.find(e=>e.id===optionEntry);
  /** Weight settings belong to the exercise, so they change both the library and today's card. */
- const setOption=(patch:Partial<Pick<Entry,'step'|'perHand'>>)=>commit(s=>({...s,library:s.library.map(e=>e.id===canonicalExerciseId(s,options!.exerciseId)?{...e,...patch}:e),draft:{...s.draft!,entries:s.draft!.entries.map(e=>e.exerciseId===options!.exerciseId?{...e,...patch}:e)}}));
+ const changePerHand=(id:string,perHand:boolean)=>{
+  if(state!.library.find(e=>e.id===id)?.perHand===perHand)return;
+  // The switch undoes itself, unless past sessions were labelled both ways.
+  const mixed=state!.history.some(h=>h.entries.some(e=>canonicalExerciseId(state!,e.exerciseId)===id&&e.perHand===perHand));
+  if(mixed)commitWithUndo(s=>setPerHand(s,id,perHand),perHand?'Weights now read as per hand':'Weights now read as total');else commit(s=>setPerHand(s,id,perHand));
+ };
+ const setOption=(patch:Partial<Pick<Entry,'step'>>)=>commit(s=>({...s,library:s.library.map(e=>e.id===canonicalExerciseId(s,options!.exerciseId)?{...e,...patch}:e),draft:{...s.draft!,entries:s.draft!.entries.map(e=>e.exerciseId===options!.exerciseId?{...e,...patch}:e)}}));
  const changeSettings=(change:Partial<AppState['settings']>)=>{
   if(change.sound){enableAudio();chime();}
   commit(s=>({...s,settings:{...s.settings,...change},draft:change.distanceUnit&&s.draft&&s.draft.cardio.distance===null?{...s.draft,cardio:{...s.draft.cardio,unit:change.distanceUnit}}:s.draft}));
@@ -194,14 +200,14 @@ export default function WorkoutApp(){
    <p className="hint px-1">Tap a workout for options, drag the handle to reorder, or swipe left to remove. Your plan starts over after the last one.</p>
   </div></Tabs.Content>
   <Tabs.Content value="history"><PageBar title="History">{tools}</PageBar><HistoryView state={state} onVolume={()=>setVolumeOpen(true)} onSession={setHistoryDetail}/></Tabs.Content>
-  <Tabs.Content value="exercises"><Suspense fallback={<PageBar title="Exercises">{tools}</PageBar>}><ExerciseLibrary state={state} tools={tools} onSession={setHistoryDetail} onRename={(id,name)=>{commit(s=>renameExercise(s,id,name));toast.success('Exercise renamed');}} onDelete={askDelete} onMerge={askMerge} onNote={showNote} onMuscles={showMuscles}/></Suspense></Tabs.Content>
+  <Tabs.Content value="exercises"><Suspense fallback={<PageBar title="Exercises">{tools}</PageBar>}><ExerciseLibrary state={state} tools={tools} onSession={setHistoryDetail} onRename={(id,name)=>{commit(s=>renameExercise(s,id,name));toast.success('Exercise renamed');}} onDelete={askDelete} onMerge={askMerge} onNote={showNote} onMuscles={showMuscles} onPerHand={changePerHand}/></Suspense></Tabs.Content>
  </Tabs.Root>
  {activeTimer&&<TimerDock timer={state.timer} done={restDone} onOpen={()=>setTimerOpen(true)} onToggle={()=>{const left=secondsLeft(stateRef.current!.timer)??0;if(stateRef.current!.timer.endsAt)commit(s=>({...s,timer:{...s.timer,endsAt:null,pausedRemaining:left}}));else startTimer(left||90);}} onAdd={()=>commit(s=>({...s,timer:s.timer.endsAt?{...s.timer,endsAt:s.timer.endsAt+30000}:{...s.timer,pausedRemaining:(s.timer.pausedRemaining??0)+30}}))} onDismiss={()=>{setRestDone(false);commit(stopTimer);}}/>}
  <Suspense fallback={null}>
   {picker&&<ExercisePicker state={state} swapping={!!picker.swapId} onClose={()=>setPicker(null)} onSelect={selectExercise}/>}
   {workoutPickerOpen&&<WorkoutPicker state={state} onClose={()=>setWorkoutPickerOpen(false)} onAdd={addSavedWorkout} onCreate={createSavedWorkout} onCreateExercise={createExercise}/>}
  </Suspense>
- {options&&<Sheet title="Weight settings" description={options.name} onClose={()=>setOptionEntry(null)}><p className="label">+ and − change weight by</p><Segmented label="Weight step" value={options.step} onChange={step=>setOption({step})} options={[...new Set([1,2.5,5,10,options.step])].sort((a,b)=>a-b).map(n=>({id:n,name:`${n} lbs`}))}/><div className="mt-3"><Toggle label="Weight is per hand" detail="For dumbbells, log the weight of one." checked={options.perHand} onChange={perHand=>setOption({perHand})}/></div><p className="hint mt-2">Used for this exercise from now on. Past logs stay the same.</p></Sheet>}
+ {options&&<Sheet title="Weight settings" description={options.name} onClose={()=>setOptionEntry(null)}><p className="label">+ and − change weight by</p><Segmented label="Weight step" value={options.step} onChange={step=>setOption({step})} options={[...new Set([1,2.5,5,10,options.step])].sort((a,b)=>a-b).map(n=>({id:n,name:`${n} lbs`}))}/><div className="mt-3"><Toggle label="Weight is per hand" detail="For dumbbells, log the weight of one. Applies to past sessions too, without changing the numbers." checked={options.perHand} onChange={perHand=>changePerHand(canonicalExerciseId(state,options.exerciseId),perHand)}/></div></Sheet>}
  {timerOpen&&<TimerSheet state={state} onClose={()=>setTimerOpen(false)} onStart={startTimer} onChange={changeSettings}/>}
  {settingsOpen&&<SettingsSheet state={state} offlineReady={offlineReady} persistent={persistent} installPrompt={!!installPrompt} onClose={()=>setSettingsOpen(false)} onChange={changeSettings} onExport={kind=>exportData(state,kind)} onImport={()=>fileInput.current?.click()} onPersist={async()=>{const ok=await navigator.storage?.persist?.();setPersistent(!!ok);toast(ok?'Your data is protected':'Your browser said no for now. Keep exporting backups.');}} onInstall={async()=>{await installPrompt.prompt();setInstallPrompt(null);}}/>}
  <Suspense fallback={null}>

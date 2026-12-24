@@ -146,6 +146,12 @@ export function exerciseInUse(state:AppState,id:string):string|null{
 export function updateExercise(state:AppState,id:string,patch:Partial<Pick<Exercise,'note'|'muscles'>>):AppState{
  return {...state,library:state.library.map(e=>{if(e.id!==id)return e;const next={...e,...patch};if('note' in patch)next.note=patch.note?.trim().slice(0,500)||undefined;return next;})};
 }
+/** Whether weights are per hand or total, relabelled everywhere it was logged. The numbers stay as typed. */
+export function setPerHand(state:AppState,id:string,perHand:boolean):AppState{
+ const is=(other:string)=>canonicalExerciseId(state,other)===id;
+ const relabel=(s:Session):Session=>s.entries.some(e=>is(e.exerciseId)&&e.perHand!==perHand)?{...s,entries:s.entries.map(e=>is(e.exerciseId)?{...e,perHand}:e)}:s;
+ return {...state,library:state.library.map(e=>is(e.id)?{...e,perHand}:e),draft:state.draft&&relabel(state.draft),history:state.history.map(relabel)};
+}
 /** Find an exercise by name, or add it to the library. */
 export function addExercise(state:AppState,name:string):{state:AppState;id:string}{
  const clean=name.trim().replace(/\s+/g,' ').slice(0,100);if(!clean)throw new Error('Type a name for the exercise.');
