@@ -10,6 +10,7 @@ const version=hash.digest('hex').slice(0,16);
 const sw=`const CACHE='setlog-pwa-${version}';
 const BASE=${JSON.stringify(base)},ASSETS=${JSON.stringify([base,...assets])};
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS.map(url=>new Request(url,{cache:'reload'}))))));
+self.addEventListener('message',event=>{if(event.data==='setlog-activate')self.skipWaiting();});
 self.addEventListener('activate',event=>event.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith('setlog-pwa-')&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
 self.addEventListener('fetch',event=>{const req=event.request,url=new URL(req.url);if(req.method!=='GET'||url.origin!==self.location.origin||!url.pathname.startsWith(BASE))return;
  if(req.mode==='navigate'){event.respondWith(caches.open(CACHE).then(async cache=>(await cache.match(BASE))||fetch(req)));return;}

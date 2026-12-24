@@ -3,10 +3,13 @@ const idS=z.string().min(1).max(100), nameS=z.string().trim().min(1).max(100), n
 const exerciseS=z.object({id:idS,name:nameS,step:z.number().positive().max(100),perHand:z.boolean(),mergedInto:idS.optional()});
 const setS=z.object({id:idS,weight:num,reps:z.number().int().min(1).max(1000).nullable(),completed:z.boolean(),weightEdited:z.boolean().optional()});
 const entryS=z.object({id:idS,exerciseId:idS,name:nameS,step:z.number().positive().max(100),perHand:z.boolean(),sets:z.array(setS).max(100)});
-const templateS=z.object({id:idS,name:nameS,kind:z.enum(['strength','cardio','rest']),focus:z.string().max(200),exercises:z.array(z.object({exerciseId:idS,sets:z.number().int().min(1).max(100),optional:z.boolean()})).max(100)});
+const CARDIO_FOCUS='Run, elliptical, or any cardio';
+const templateS=z.object({id:idS,name:nameS,kind:z.enum(['strength','cardio','rest']),focus:z.string().max(200).transform(text=>text==='Run or Zone 2 elliptical'?CARDIO_FOCUS:text),exercises:z.array(z.object({exerciseId:idS,sets:z.number().int().min(1).max(100),optional:z.boolean()})).max(100)});
 const planDayS=z.object({id:idS,templateId:idS,exercises:templateS.shape.exercises});
 const queueS=z.object({id:idS,templateId:idS,cycle:z.number().int().positive(),planDayId:idS.optional()});
-const cardioS=z.object({activity:z.enum(['Run','Zone 2 Elliptical']),duration:num,heartRate:z.number().int().min(1).max(300).nullable(),distance:num,unit:z.enum(['mi','km'])});
+/** Cardio types are free text. "Zone 2 Elliptical" is the pre-2.1 name for "Elliptical". */
+export const cleanActivity=(name:string)=>{const text=name.trim().replace(/\s+/g,' ');return /^zone 2 elliptical$/i.test(text)?'Elliptical':text;};
+const cardioS=z.object({activity:z.string().max(60).transform(cleanActivity).pipe(z.string().min(1).max(40)),duration:num,heartRate:z.number().int().min(1).max(300).nullable(),distance:num,unit:z.enum(['mi','km'])});
 const sessionS=z.object({id:idS,queueId:idS.nullable(),templateId:idS,name:nameS,kind:z.enum(['strength','cardio','rest']),cycle:z.number().int().positive(),startedAt:z.string().datetime().nullable(),completedAt:z.string().datetime().nullable(),entries:z.array(entryS).max(100),cardio:cardioS,extraCardio:cardioS.optional(),afterWorkoutId:idS.optional(),planDayId:idS.optional(),notes:z.string().max(5000)});
 export const stateSchema=z.object({version:z.literal(1),library:z.array(exerciseS).min(1).max(5000),templates:z.array(templateS).min(1).max(100),defaultOrder:z.array(idS).min(1).max(100),planDays:z.array(planDayS).min(1).max(100).optional(),queue:z.array(queueS).max(100),cycle:z.number().int().positive(),draft:sessionS.nullable(),history:z.array(sessionS).max(50000),settings:z.object({restSeconds:z.number().int().min(15).max(3600),autoTimer:z.boolean(),sound:z.boolean(),vibration:z.boolean(),distanceUnit:z.enum(['mi','km'])}),timer:z.object({endsAt:z.number().finite().nullable(),duration:z.number().min(0).max(86400),pausedRemaining:z.number().min(0).max(86400).nullable()})});
 export type AppState=z.infer<typeof stateSchema>;
@@ -34,15 +37,34 @@ export function validateCardio(input:Session['cardio']):Session['cardio']{
  if(result.data.duration===null||result.data.duration<=0)throw new Error('Enter a duration greater than 0 minutes (up to 10,000).');
  return result.data;
 }
+export const defaultActivities=['Run','Elliptical'];
+export const suggestedActivities=['Bike','Rowing','Walk','Stair climber','Swim'];
+/** The two standard types, then every other type already in the notebook, most recent first. */
+export function cardioActivities(state:Pick<AppState,'history'|'draft'>):string[]{
+ const names=[...defaultActivities];
+ const add=(cardio?:Session['cardio'])=>{if(cardio&&!names.some(n=>n.toLowerCase()===cardio.activity.toLowerCase()))names.push(cardio.activity);};
+ if(state.draft?.kind==='cardio')add(state.draft.cardio);add(state.draft?.extraCardio);
+ for(const s of state.history)if(s.kind==='cardio')add(s.cardio);
+ return names;
+}
+/** An empty cardio entry, starting from the type used most recently. */
+export function blankCardio(state:Pick<AppState,'history'|'settings'>):Session['cardio']{
+ return {activity:state.history.find(s=>s.kind==='cardio')?.cardio.activity??'Run',duration:null,heartRate:null,distance:null,unit:state.settings.distanceUnit};
+}
+export function errorText(e:unknown):string{return e instanceof z.ZodError?'Some values are missing or out of range. Check them and try again.':(e as Error).message;}
+/** Rebuild an untouched next workout so its suggestions match edited history. */
+export function refreshIdleDraft(state:AppState):AppState{
+ const draft=state.draft;if(!draft||draft.startedAt||draft.entries.some(e=>e.sets.some(s=>s.completed)))return state;
+ const item=state.queue.find(q=>q.id===draft.queueId);if(!item)return state;
+ const fresh=makeDraft(state,item),content=(s:Session)=>JSON.stringify([s.name,s.planDayId,s.cardio,s.entries.map(e=>[e.exerciseId,e.name,e.step,e.perHand,e.sets.map(x=>[x.weight,x.reps])])]);
+ return content(fresh)===content(draft)?state:{...state,draft:fresh};
+}
 export function saveOverallPlan(state:AppState,input:PlanDay[]):AppState{
  const days=z.array(planDayS).min(1).max(100).parse(input);
  if(days.some(d=>state.templates.find(t=>t.id===d.templateId)?.kind==='strength'&&!d.exercises.some(e=>!e.optional)))throw new Error('Every strength day needs at least one non-optional exercise.');
  const next=parseState({...state,planDays:days,defaultOrder:days.map(d=>d.templateId)});
  // An active session is a snapshot; only unstarted sessions take plan edits.
- if(next.draft&&!next.draft.startedAt&&!next.draft.entries.some(e=>e.sets.some(s=>s.completed))){
-  const item=next.queue.find(q=>q.id===next.draft!.queueId);if(item)next.draft=makeDraft(next,item);
- }
- return next;
+ return refreshIdleDraft(next);
 }
 export function saveDraftRoutine(state:AppState):AppState{
  const draft=state.draft;if(!draft||draft.kind!=='strength')throw new Error('Open a strength workout first.');
@@ -66,6 +88,43 @@ export function mergeExercises(state:AppState,sourceId:string,targetId:string):A
  const next={...state,library:state.library.map(e=>e.id===sourceId?{...e,mergedInto:targetId}:e)};
  return {...next,templates:next.templates.map(t=>({...t,exercises:remap(t.exercises)})),...(next.planDays?{planDays:next.planDays.map(d=>({...d,exercises:remap(d.exercises)}))}:{})};
 }
+const activeName=(state:AppState,name:string,except?:string)=>state.library.find(e=>!e.mergedInto&&e.id!==except&&e.name.trim().toLowerCase()===name.toLowerCase());
+/** Renaming fixes the name everywhere it was logged; merged entries keep their own names. */
+export function renameExercise(state:AppState,id:string,name:string):AppState{
+ const clean=name.trim().replace(/\s+/g,' ');
+ if(!clean||clean.length>100)throw new Error('Use a name of 1–100 characters.');
+ if(!state.library.some(e=>e.id===id))throw new Error('This exercise is no longer in your library.');
+ if(activeName(state,clean,id))throw new Error('Another exercise already has this name. Merge them instead.');
+ const rename=(s:Session):Session=>s.entries.some(e=>e.exerciseId===id)?{...s,entries:s.entries.map(e=>e.exerciseId===id?{...e,name:clean}:e)}:s;
+ return {...state,library:state.library.map(e=>e.id===id?{...e,name:clean}:e),draft:state.draft&&rename(state.draft),history:state.history.map(rename)};
+}
+/** Why an exercise can't be deleted, or null when nothing refers to it. */
+export function exerciseInUse(state:AppState,id:string):string|null{
+ const is=(other:string)=>canonicalExerciseId(state,other)===id,listed=(items:Template['exercises'])=>items.some(e=>is(e.exerciseId));
+ if(state.history.some(s=>s.entries.some(e=>is(e.exerciseId))))return 'It appears in your workout history.';
+ if(state.draft?.entries.some(e=>is(e.exerciseId)))return 'It is part of your current workout.';
+ const template=state.templates.find(t=>listed(t.exercises));if(template)return `It is part of the ${template.name} routine.`;
+ const day=(state.planDays??[]).findIndex(d=>listed(d.exercises));if(day>=0)return `It is part of day ${day+1} of your overall plan.`;
+ return null;
+}
+export function deleteExercise(state:AppState,id:string):AppState{
+ const reason=exerciseInUse(state,id);if(reason)throw new Error(reason);
+ const library=state.library.filter(e=>canonicalExerciseId(state,e.id)!==id);
+ if(!library.length)throw new Error('Keep at least one exercise in your library.');
+ return {...state,library};
+}
+/** One pass over history for the library list. */
+export function exerciseSummaries(state:AppState):Map<string,{sessions:number;last:string;lastWeight:number}>{
+ const result=new Map<string,{sessions:number;last:string;lastWeight:number}>(),ids=new Map(state.library.map(e=>[e.id,canonicalExerciseId(state,e.id)]));
+ for(const session of state.history){if(session.kind!=='strength')continue;
+  const top=new Map<string,number>();
+  for(const e of session.entries)for(const s of e.sets)if(s.completed){const id=ids.get(e.exerciseId)!;top.set(id,Math.max(top.get(id)??0,s.weight??0));}
+  for(const [id,lastWeight] of top){
+   const seen=result.get(id);if(!seen)result.set(id,{sessions:1,last:session.completedAt!,lastWeight});else{seen.sessions++;if(session.completedAt!>seen.last){seen.last=session.completedAt!;seen.lastWeight=lastWeight;}}
+  }
+ }
+ return result;
+}
 export function exerciseHistory(state:AppState,exerciseId:string){
  const canonical=canonicalExerciseId(state,exerciseId);
  return state.history.filter(s=>s.kind==='strength').flatMap(session=>{
@@ -78,7 +137,10 @@ export function updateSavedSession(state:AppState,original:Session,edited:Sessio
  const current=state.history.find(s=>s.id===original.id);
  const same=(a:Session|undefined,b:Session|undefined)=>JSON.stringify(a&&sessionS.parse(a))===JSON.stringify(b&&sessionS.parse(b));
  if(!current||!same(current,original))throw new Error('This workout changed elsewhere. Close it and reopen the latest version before editing.');
- const saved=sessionS.parse({...current,entries:edited.entries,cardio:edited.cardio,notes:edited.notes});
+ const saved=sessionS.parse({...current,entries:edited.entries,cardio:edited.cardio,notes:edited.notes,completedAt:edited.completedAt});
+ const shift=new Date(saved.completedAt!).getTime()-new Date(current.completedAt!).getTime();
+ const shifted=(iso:string|null)=>iso&&new Date(new Date(iso).getTime()+shift).toISOString();
+ if(shift){if(new Date(saved.completedAt!).getTime()>Date.now())throw new Error('Choose today or an earlier date.');saved.startedAt=shifted(current.startedAt);}
  if(saved.kind==='strength'&&!setCount(saved))throw new Error('Keep at least one completed set in a saved workout.');
  if(saved.kind==='cardio')saved.cardio=validateCardio(saved.cardio);
  let next={...state,history:state.history.map(s=>s.id===saved.id?saved:s)};
@@ -88,14 +150,20 @@ export function updateSavedSession(state:AppState,original:Session,edited:Sessio
   if(extra){const cardio=validateCardio(extra);next=existing?{...next,history:next.history.map(s=>s.id===existing.id?{...s,cardio}:s)}:addPostWorkoutCardio(next,saved.id,cardio,saved.completedAt!);}
   else if(existing)next={...next,history:next.history.filter(s=>s.id!==existing.id)};
  }
- return parseState(next);
+ if(shift)next={...next,history:next.history.map(s=>s.afterWorkoutId===saved.id&&state.history.some(h=>h.id===s.id)?{...s,startedAt:shifted(s.startedAt),completedAt:shifted(s.completedAt)}:s).sort((a,b)=>b.completedAt!.localeCompare(a.completedAt!))};
+ return refreshIdleDraft(parseState(next));
+}
+/** Remove a logged session, along with any cardio saved with it. The queue is unchanged. */
+export function deleteSession(state:AppState,id:string):AppState{
+ if(!state.history.some(s=>s.id===id))throw new Error('This workout has already been removed.');
+ return refreshIdleDraft({...state,history:state.history.filter(s=>s.id!==id&&s.afterWorkoutId!==id)});
 }
 export function initialState():AppState{
  const names=['Incline DB Press','Chest Fly','Side Lateral Fly','Overhead DB Triceps','Zercher Squat','Leg Curl','Leg Extension','Calves','Cable Row','Cable Lat Pulldown','Incline DB Curl','Forearms','Overhead Shoulder Press','Flat DB Press','Cable Triceps Pushdown','RDL','Leg Press (wide / glute)','Face Pull','Rear Delt Fly','Zottman Curl'];
  const library:Exercise[]=names.map((name,i)=>({id:`ex-${i+1}`,name,step:5,perHand:['Incline DB Press','Side Lateral Fly','Incline DB Curl','Overhead Shoulder Press','Flat DB Press','Rear Delt Fly','Zottman Curl'].includes(name)}));
  const list=(indices:number[])=>indices.map(i=>({exerciseId:`ex-${i}`,sets:3,optional:false}));
  const templates:Template[]=[
- {id:'cardio',name:'Cardio',kind:'cardio',focus:'Run or Zone 2 elliptical',exercises:[]},
+ {id:'cardio',name:'Cardio',kind:'cardio',focus:CARDIO_FOCUS,exercises:[]},
  {id:'push-a',name:'Push A',kind:'strength',focus:'Chest · Shoulders · Triceps',exercises:list([1,2,3,4])},
  {id:'leg-a',name:'Leg A',kind:'strength',focus:'Quads · Hamstrings · Calves',exercises:list([5,6,7,8])},
  {id:'pull-a',name:'Pull A',kind:'strength',focus:'Back · Biceps · Forearms',exercises:list([9,10,11,12])},
@@ -147,7 +215,7 @@ export function applyCycleEdits(state:AppState,queue:QueueItem[]):AppState{
 export function makeDraft(state:AppState,item:QueueItem):Session{
  const t=state.templates.find(t=>t.id===item.templateId)!;
  const day=queuePlanDay(state,item),exercises=day?.exercises??t.exercises;
- return {id:uid(),queueId:item.id,templateId:t.id,name:t.name,kind:t.kind,cycle:item.cycle,...(day?{planDayId:day.id}:{}),startedAt:null,completedAt:null,entries:exercises.filter(e=>!e.optional).map(e=>makeEntry(state,e.exerciseId,t.id,e.sets)),cardio:{activity:'Run',duration:null,heartRate:null,distance:null,unit:state.settings.distanceUnit},notes:''};
+ return {id:uid(),queueId:item.id,templateId:t.id,name:t.name,kind:t.kind,cycle:item.cycle,...(day?{planDayId:day.id}:{}),startedAt:null,completedAt:null,entries:exercises.filter(e=>!e.optional).map(e=>makeEntry(state,e.exerciseId,t.id,e.sets)),cardio:blankCardio(state),notes:''};
 }
 export function move<T>(items:T[],from:number,to:number):T[]{if(from<0||to<0||from>=items.length||to>=items.length)return items;const next=[...items];const [item]=next.splice(from,1);next.splice(to,0,item);return next;}
 /** Viewing a queued day never changes the current session or cycle. */

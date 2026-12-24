@@ -1,28 +1,39 @@
-'use client';
-import { Check, GripVertical, MoreHorizontal, Plus, Minus, ChevronUp, ChevronDown, Repeat2, Trash2, Settings2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { memo, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, MoreHorizontal, Minus, Plus, Repeat2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import NumberField from './number-field';
+import { ActionSheet, SetCount } from './kit';
 import { type Entry, type WorkoutSet, type AppState, lastEntry } from '@/lib/workouts';
 
-export function Stepper({value,onChange,step,min=0,max=10000,label}:{value:number|null;onChange:(v:number|null)=>void;step:number;min?:number;max?:number;label:string}){
- return <div className="stepper"><button type="button" aria-label={`Decrease ${label} by ${step}`} onClick={()=>onChange(Math.max(min,Math.round(((value??0)-step)*100)/100))}><Minus size={13}/></button><input type="number" inputMode={step===1?'numeric':'decimal'} aria-label={label} min={min} max={max} step={step} value={value??''} placeholder="—" onChange={e=>{if(e.target.value===''){onChange(null);return;}const v=Number(e.target.value);if(Number.isFinite(v))onChange(Math.max(min,Math.min(max,step===1?Math.round(v):v)));}}/><button type="button" aria-label={`Increase ${label} by ${step}`} onClick={()=>onChange(Math.min(max,Math.round(((value??0)+step)*100)/100))}><Plus size={13}/></button></div>;
+export function Stepper({integer=false,value,onChange,step,min=0,max=10000,label,holdEmpty,required}:{holdEmpty?:boolean;required?:boolean;integer?:boolean;value:number|null;onChange:(v:number|null)=>void;step:number;min?:number;max?:number;label:string}){
+ const by=(delta:number)=>onChange(Math.max(min,Math.min(max,Math.round(((value??0)+delta)*100)/100)));
+ return <div className="stepper"><button type="button" aria-label={`Decrease ${label} by ${step}`} onClick={()=>by(-step)}><Minus size={16}/></button><NumberField integer={integer} aria-label={label} min={min} max={max} holdEmpty={holdEmpty} required={required} value={value} placeholder="–" onChange={onChange}/><button type="button" aria-label={`Increase ${label} by ${step}`} onClick={()=>by(step)}><Plus size={16}/></button></div>;
 }
-export default function ExerciseCard({entry,index,total,state,onSet,onToggle,onSetCount,onMove,onSwap,onRemove,onOptions,onDragStart,onDrop}:{entry:Entry;index:number;total:number;state:AppState;onSet:(setId:string,change:Partial<WorkoutSet>)=>void;onToggle:(set:WorkoutSet)=>void;onSetCount:(count:number)=>void;onMove:(delta:number)=>void;onSwap:()=>void;onRemove:()=>void;onOptions:()=>void;onDragStart:()=>void;onDrop:()=>void}){
- const previous=lastEntry(state,entry.exerciseId,state.draft!.templateId);
- const last=previous?.entry.sets.filter(s=>s.completed);
+type CardProps={entry:Entry;index:number;total:number;state:AppState;onSet:(setId:string,change:Partial<WorkoutSet>)=>void;onToggle:(set:WorkoutSet)=>void;onSetCount:(count:number)=>void;onMove:(delta:number)=>void;onSwap:()=>void;onRemove:()=>void;onOptions:()=>void};
+/**
+ * Editing one exercise redraws only its card. The callbacks are new on every
+ * render but depend only on the entry and index, which are compared here.
+ */
+export default memo(ExerciseCard,(a:CardProps,b:CardProps)=>a.entry===b.entry&&a.index===b.index&&a.total===b.total&&a.state.history===b.state.history&&a.state.library===b.state.library&&a.state.draft?.templateId===b.state.draft?.templateId);
+function ExerciseCard({entry,index,total,state,onSet,onToggle,onSetCount,onMove,onSwap,onRemove,onOptions}:CardProps){
+ const [menu,setMenu]=useState(false);
+ const previous=lastEntry(state,entry.exerciseId,state.draft!.templateId),last=previous?.entry.sets.filter(s=>s.completed);
  const sameWeight=last?.every(s=>s.weight===last[0].weight);
- const hint=last ? sameWeight?`${last[0].weight} lbs × ${last.map(s=>s.reps).join(', ')}`:last.map(s=>`${s.weight} × ${s.reps}`).join(' · ') : 'No previous sets yet';
- return <article className="exercise" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();onDrop();}}>
-  <div className="exercise-head"><span className="exercise-index">{String(index+1).padStart(2,'0')}</span><div className="min-w-0 flex-1"><h3 className="exercise-name">{entry.name}</h3><p className="last-hint">{last&&<span className="text-[#c6cdbd]">Last: </span>}{hint}{previous&&previous.session.templateId!==state.draft!.templateId&&<span> · {previous.session.name}</span>}</p></div>
-  <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-10 w-10 -mt-1 -mr-1" aria-label={`Options for ${entry.name}`}><MoreHorizontal size={20}/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={onSwap}><Repeat2/>Swap exercise</DropdownMenuItem><DropdownMenuItem onSelect={onOptions}><Settings2/>Weight & increments</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuItem disabled={index===0} onSelect={()=>onMove(-1)}><ChevronUp/>Move earlier</DropdownMenuItem><DropdownMenuItem disabled={index===total-1} onSelect={()=>onMove(1)}><ChevronDown/>Move later</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuItem className="text-destructive" onSelect={onRemove}><Trash2/>Remove exercise</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
-  <div className="set-head"><span>Set</span><span className="text-center">Lbs{entry.perHand?' / hand':''}</span><span className="text-center">Reps</span><Check size={14} className="mx-auto" aria-hidden/></div>
-  {entry.sets.map((set,i)=><div key={set.id} className={`set-row ${set.completed?'done':''}`}><span className="mono muted text-[13px]">{i+1}</span><Stepper label={`${entry.name} set ${i+1} weight`} value={set.weight} step={entry.step} onChange={weight=>onSet(set.id,{weight,completed:weight===null?false:set.completed})}/><Stepper label={`${entry.name} set ${i+1} reps`} value={set.reps} step={1} min={1} max={1000} onChange={reps=>onSet(set.id,{reps,completed:reps===null?false:set.completed})}/><Checkbox className="complete-set" aria-label={`${set.completed?'Undo':'Complete'} ${entry.name} set ${i+1}`} checked={set.completed} onCheckedChange={()=>onToggle(set)}/></div>)}
-  <div className="exercise-foot !flex-wrap !gap-2 !pt-3">
-    <div className="flex items-center gap-2"><label className="text-sm" htmlFor={`set-count-${entry.id}`}>Sets</label><Select value={String(entry.sets.length)} onValueChange={v=>onSetCount(Number(v))}><SelectTrigger id={`set-count-${entry.id}`} className="!h-11 w-[76px] bg-background" aria-label={`Set count for ${entry.name}`}><SelectValue/></SelectTrigger><SelectContent>{[...new Set([...Array.from({length:10},(_,i)=>i+1),entry.sets.length])].sort((a,b)=>a-b).map(n=><SelectItem value={String(n)} key={n}>{n}</SelectItem>)}</SelectContent></Select></div>
-    <div className="flex items-center gap-1"><Button variant="ghost" className="h-11 text-sm px-2" aria-label={`Remove a set from ${entry.name}`} onClick={()=>onSetCount(entry.sets.length-1)} disabled={entry.sets.length<=1}><Minus size={14}/>Remove set</Button><Button variant="ghost" className="h-11 text-sm px-2" onClick={()=>onSetCount(entry.sets.length+1)} disabled={entry.sets.length>=100}><Plus size={14}/>Add set</Button></div>
-    <span className="flex items-center gap-1">±{entry.step} lbs <span draggable onDragStart={onDragStart} className="cursor-grab p-2 mobile-hide" title="Drag to reorder"><GripVertical size={15}/></span></span>
-  </div>
+ const hint=last?`Last time ${sameWeight?`${last[0].weight} × ${last.map(s=>s.reps).join(', ')}`:last.map(s=>`${s.weight} × ${s.reps}`).join(' · ')}${previous!.session.templateId!==state.draft!.templateId?` (${previous!.session.name})`:''}`:'First time logging this';
+ return <article className="card exercise" aria-label={entry.name}>
+  <div className="exercise-head"><div className="min-w-0 flex-1"><h3 className="exercise-name">{entry.name}</h3><p className="hint">{hint}</p></div><button type="button" className="icon-btn -mt-2 -mr-1" aria-label={`Options for ${entry.name}`} onClick={()=>setMenu(true)}><MoreHorizontal size={21}/></button></div>
+  <div className="set-row set-labels" aria-hidden="true"><span/><span>{entry.perHand?'lbs each hand':'lbs'}</span><span>reps</span><span/></div>
+  {entry.sets.map((set,i)=><div key={set.id} className={`set-row ${set.completed?'done':''}`}><span className="num set-index">{i+1}</span>
+   <Stepper label={`${entry.name} set ${i+1} weight`} value={set.weight} step={entry.step} holdEmpty={set.completed} onChange={weight=>onSet(set.id,{weight,completed:weight===null?false:set.completed})}/>
+   <Stepper label={`${entry.name} set ${i+1} reps`} value={set.reps} integer holdEmpty={set.completed} step={1} min={1} max={1000} onChange={reps=>onSet(set.id,{reps,completed:reps===null?false:set.completed})}/>
+   <button type="button" role="checkbox" className="check" aria-checked={set.completed} aria-label={`${set.completed?'Undo':'Complete'} ${entry.name} set ${i+1}`} onClick={()=>onToggle(set)}><Check size={22} strokeWidth={2.8}/></button>
+  </div>)}
+  <div className="flex justify-center mt-1"><SetCount count={entry.sets.length} name={entry.name} onChange={onSetCount}/></div>
+  {menu&&<ActionSheet title={entry.name} onClose={()=>setMenu(false)} actions={[
+   {label:'Swap for another exercise',icon:<Repeat2 size={20}/>,run:onSwap},
+   {label:'Weight settings',detail:`Buttons change by ${entry.step} lbs · ${entry.perHand?'weight is per hand':'total weight'}`,icon:<SlidersHorizontal size={20}/>,run:onOptions},
+   {label:'Move up',icon:<ArrowUp size={20}/>,disabled:index===0,run:()=>onMove(-1)},
+   {label:'Move down',icon:<ArrowDown size={20}/>,disabled:index===total-1,run:()=>onMove(1)},
+   {label:'Remove from workout',icon:<Trash2 size={20}/>,danger:true,run:onRemove},
+  ]}/>}
  </article>;
 }

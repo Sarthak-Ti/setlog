@@ -4,7 +4,10 @@ export type LocalRecord={state:AppState;base:AppState|null;revision:number;dirty
 export type CloudRecord={state:AppState;revision:number};
 export type SyncStatus={phase:'local'|'pending'|'syncing'|'synced'|'offline'|'error'|'conflict';message:string;lastSyncAt:string|null;conflict?:CloudRecord};
 export interface LocalStore {read():Promise<LocalRecord|null>;write(record:LocalRecord):Promise<void>;lock<T>(fn:()=>Promise<T>):Promise<T>}
-export interface CloudStore {read():Promise<CloudRecord|null>;write(state:AppState,revision:number):Promise<CloudRecord>}
+export interface CloudStore {/** Cheap check that avoids downloading an unchanged notebook. */revision?():Promise<number|null>;read():Promise<CloudRecord|null>;write(state:AppState,revision:number):Promise<CloudRecord>}
+// Rest timers belong to one device, so a timer alone never needs a cloud write.
+// Comparing them made two open devices rewrite the notebook every minute.
+const sameNotebook=(a:AppState,b:AppState)=>equal({...a,timer:null},{...b,timer:null});
 export class NotebookSync {
  status:SyncStatus={phase:'local',message:'Saved on this device',lastSyncAt:null};
  private running:Promise<void>|null=null;
@@ -28,14 +31,17 @@ export class NotebookSync {
   try{
    // Retry CAS races; every write remains conditional on the revision we read.
    for(let attempt=0;attempt<3;attempt++){
-    const remote=await this.cloud!.read();if(this.stopped)return;
+    const latest=this.cloud!.revision?await this.cloud!.revision():null;if(this.stopped)return;
+    const known=latest===null?null:await this.local.read();
+    // The base is the exact cloud copy at this revision; writes stay revision-checked.
+    const remote=known?.base&&known.revision===latest?{state:known.base,revision:latest!}:await this.cloud!.read();if(this.stopped)return;
     const local=await this.local.read();if(!local)return;
     let next:AppState;
     try{next=remote?(local.dirty?mergeNotebooks(local.base,local.state,remote.state):{...remote.state,timer:local.state.timer}):local.state;}
     catch(e){if(e instanceof SyncConflict&&remote){this.report('conflict',e.message,{conflict:remote});return;}throw e;}
     if(!remote&&local.base)throw new Error('Your cloud notebook is missing. Export a backup before reconnecting.');
     let saved:CloudRecord;
-    try{saved=remote&&equal(next,remote.state)?remote:await this.cloud!.write(next,remote?.revision??0);}
+    try{saved=remote&&sameNotebook(next,remote.state)?remote:await this.cloud!.write(next,remote?.revision??0);}
     catch(e){if((e as {code?:string}).code==='PT409')continue;throw e;}
     if(this.stopped)return;
     let pending=false;
@@ -43,7 +49,7 @@ export class NotebookSync {
      const latest=(await this.local.read())!;
      // Preserve edits made while the network request was in flight.
      const state=equal(latest.state,local.state)?next:mergeNotebooks(local.state,latest.state,next);
-     pending=!equal(state,saved.state);
+     pending=!sameNotebook(state,saved.state);
      const record={state,base:saved.state,revision:saved.revision,dirty:pending,lastSyncAt:new Date().toISOString()};
      await this.local.write(record);this.status.lastSyncAt=record.lastSyncAt;
      if(!this.stopped&&!equal(latest.state,state))this.changed(state);

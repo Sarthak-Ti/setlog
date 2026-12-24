@@ -53,9 +53,9 @@ test('cardio rejects invalid numbers and non-strength parents without modifying 
  assert.throws(()=>addPostWorkoutCardio(s,'missing',cardio));assert.deepEqual(parseBackup(snapshot),s);
 });
 test('extra cardio round-trips through JSON, CSV, and notebook merges with optional fields',()=>{
- const base=savedStrength(),next=addPostWorkoutCardio(base,base.history[0].id,{...cardio,activity:'Zone 2 Elliptical',distance:2.5,unit:'km',heartRate:135});
+ const base=savedStrength(),next=addPostWorkoutCardio(base,base.history[0].id,{...cardio,activity:'Elliptical',distance:2.5,unit:'km',heartRate:135});
  assert.deepEqual(parseBackup(backupJSON(next)),next);
- const csv=historyCSV(next);assert.ok(csv.includes('Zone 2 Elliptical'));assert.ok(csv.includes('"20","135","2.5","km"'));
+ const csv=historyCSV(next);assert.ok(csv.includes('"Elliptical"'));assert.ok(csv.includes('"20","135","2.5","km"'));
  const other=structuredClone(base);other.settings.sound=true;const merged=mergeNotebooks(base,next,other);
  assert.equal(merged.history.length,2);assert.deepEqual(merged.history.find(s=>s.kind==='cardio')!.cardio,next.history[0].cardio);assert.equal(merged.settings.sound,true);assert.deepEqual(merged.queue,base.queue);
 });

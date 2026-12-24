@@ -11,6 +11,7 @@ export async function initializeCloud(){
 export function cloudStore(userId:string):CloudStore{
  const requireSession=async()=>{const {data,error}=await supabase!.auth.getSession();if(error)throw error;if(!data.session||data.session.user.id!==userId)throw new Error('Sign in again to sync this notebook.');};
  return {
+  async revision(){await requireSession();const {data,error}=await supabase!.from('notebooks').select('revision').eq('user_id',userId).maybeSingle();if(error)throw error;return data?.revision??null;},
   async read(){await requireSession();const {data,error}=await supabase!.from('notebooks').select('state,revision').eq('user_id',userId).maybeSingle();if(error)throw error;return data?{state:parseState(data.state),revision:data.revision}:null;},
   async write(state:AppState,revision:number){await requireSession();const {data,error}=await supabase!.rpc('save_notebook',{p_state:state,p_expected_revision:revision});if(error)throw error;return {state:parseState(data.state),revision:data.revision};}
  };

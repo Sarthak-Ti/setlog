@@ -32,9 +32,9 @@ test('invalid attached cardio blocks completion without losing strength or chang
 test('attached cardio at the last plan day starts exactly one new cycle',()=>{
  const s=completed();s.queue=[s.queue[0]];s.draft!.extraCardio=cardio;const next=finishWorkout(s);assert.equal(next.cycle,2);assert.equal(next.queue.length,10);assert.equal(next.history[0].cycle,1);
 });
-test('saved session edits preserve its identity/date and leave the current workout and queue intact',()=>{
- const s=finishWorkout(completed()),old=s.history[0],edit=structuredClone(old);edit.entries[0].sets[0].weight=65;edit.notes='Corrected';edit.id='not-allowed';edit.completedAt='2020-01-01T00:00:00.000Z';
- const next=updateSavedSession(s,old,edit);assert.equal(next.history[0].id,old.id);assert.equal(next.history[0].completedAt,old.completedAt);assert.equal(next.history[0].entries[0].sets[0].weight,65);
+test('saved session edits preserve its identity and leave the current workout and queue intact',()=>{
+ const s=finishWorkout(completed()),old=s.history[0],edit=structuredClone(old);edit.entries[0].sets[0].weight=65;edit.notes='Corrected';edit.id='not-allowed';edit.queueId='not-allowed';
+ const next=updateSavedSession(s,old,edit);assert.equal(next.history[0].id,old.id);assert.equal(next.history[0].queueId,old.queueId);assert.equal(next.history[0].completedAt,old.completedAt);assert.equal(next.history[0].entries[0].sets[0].weight,65);
  assert.deepEqual(next.queue,s.queue);assert.deepEqual(next.draft,s.draft);assert.deepEqual(next.timer,s.timer);assert.equal(s.history[0].entries[0].sets[0].weight,50);
  assert.throws(()=>updateSavedSession(next,old,edit),/changed elsewhere/);
 });
