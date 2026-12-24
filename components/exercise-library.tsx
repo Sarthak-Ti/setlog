@@ -4,10 +4,12 @@ import { Button } from '@/components/ui/button';
 import ProgressChart, { type Metric } from './progress-chart';
 import { ActionSheet, ChoiceList, PageBar, Segmented, Sheet } from './kit';
 import { dayDate, prettyDate, shortDate } from '@/lib/format';
+import { describeMuscles } from '@/lib/muscles';
+import { musclesOf } from '@/lib/volume';
 import { activeExercises, canonicalExerciseId, errorText, exerciseHistory, exerciseInUse, exerciseSummaries, fuzzyMatch, type AppState, type Exercise, type Session } from '@/lib/workouts';
 import type { ReactNode } from 'react';
 
-type Props={state:AppState;tools:ReactNode;onSession:(session:Session)=>void;onMerge:(source:string,target:string)=>void;onRename:(id:string,name:string)=>void;onDelete:(id:string)=>void};
+type Props={state:AppState;tools:ReactNode;onSession:(session:Session)=>void;onMerge:(source:string,target:string)=>void;onRename:(id:string,name:string)=>void;onDelete:(id:string)=>void;onNote:(id:string)=>void;onMuscles:(id:string)=>void};
 export default function ExerciseLibrary(props:Props){
  const {state}=props,[query,setQuery]=useState(''),[selected,setSelected]=useState<string|null>(null),listScroll=useRef(0);
  const exercises=useMemo(()=>activeExercises(state).sort((a,b)=>a.name.localeCompare(b.name)),[state.library]);
@@ -24,12 +26,13 @@ export default function ExerciseLibrary(props:Props){
   {unused.length>0&&<section><h2 className="section-title px-1">Not logged yet</h2>{list(unused)}</section>}
   {!shown.length&&<p className="hint text-center p-8">No matching exercises.</p>}</div></>;
 }
-function ExerciseDetail({state,exercise,exercises,tools,onBack,onSession,onMerge,onRename,onDelete}:Props&{exercise:Exercise;exercises:Exercise[];onBack:()=>void}){
+function ExerciseDetail({state,exercise,exercises,tools,onBack,onSession,onMerge,onRename,onDelete,onNote,onMuscles}:Props&{exercise:Exercise;exercises:Exercise[];onBack:()=>void}){
  const rows=useMemo(()=>exerciseHistory(state,exercise.id),[state.library,state.history,exercise.id]),points=useMemo(()=>[...rows].reverse(),[rows]);
  const [metric,setMetric]=useState<Metric>(()=>rows.length&&rows.every(r=>!r.weight)?'reps':'weight'),[panel,setPanel]=useState<'menu'|'merge'|'rename'|null>(null),[name,setName]=useState(exercise.name),[error,setError]=useState('');
  const inUse=exerciseInUse(state,exercise.id),merged=state.library.filter(e=>e.mergedInto&&canonicalExerciseId(state,e.id)===exercise.id);
  return <><header className="bar"><button type="button" className="icon-btn -ml-2" aria-label="All exercises" onClick={onBack}><ArrowLeft size={22}/></button><div className="min-w-0 flex-1"><h1 className="!text-xl truncate">{exercise.name}</h1><p className="hint truncate">{rows.length} {rows.length===1?'session':'sessions'}{exercise.perHand?' · weight per hand':''}</p></div><button type="button" className="icon-btn" aria-label={`Manage ${exercise.name}`} onClick={()=>setPanel('menu')}><MoreHorizontal size={21}/></button>{tools}</header>
   <div className="stack">
+   <section className="card rows"><button type="button" onClick={()=>onNote(exercise.id)}><span className="min-w-0 flex-1"><span className="block font-semibold">Note</span><span className="hint block whitespace-pre-wrap">{exercise.note??'Add a reminder that shows every time you do this'}</span></span><ChevronRight size={17} className="text-muted-foreground shrink-0"/></button><button type="button" onClick={()=>onMuscles(exercise.id)}><span className="min-w-0 flex-1"><span className="block font-semibold">Muscles worked</span><span className="hint block">{describeMuscles(musclesOf(exercise))||'Choose, so its sets are counted'}</span></span><ChevronRight size={17} className="text-muted-foreground shrink-0"/></button></section>
    {points.length?<section className="card card-pad"><Segmented label="Chart measure" value={metric} onChange={setMetric} options={[{id:'weight',name:'Heaviest'},{id:'volume',name:'Volume'},{id:'reps',name:'Reps'}]}/><ProgressChart points={points} metric={metric} name={exercise.name} onSession={onSession}/><p className="hint text-center mt-3">{metric==='volume'?'Volume is weight × reps. Per-hand weights aren’t doubled.':'Tap or drag on the chart to see each session.'}</p></section>:<section className="card empty"><Dumbbell className="text-primary" size={32}/><h2>No sets logged yet</h2><p>Your chart will appear after you complete this exercise.</p></section>}
    {rows.length>0&&<section><h2 className="section-title px-1">All sessions</h2><div className="card rows">{rows.map(row=><button type="button" className="history-row" key={row.session.id} onClick={()=>onSession(row.session)}><span className="min-w-0 flex-1"><span className="block font-semibold">{dayDate(row.session.completedAt!)} <span className="font-normal text-muted-foreground">· {row.session.name}</span></span><span className="hint num block">{row.sets.map(s=>`${s.weight} × ${s.reps}`).join(' · ')}</span>{row.entries.some(e=>e.perHand!==exercise.perHand)&&<span className="hint block">Logged {row.entries[0].perHand?'per hand':'as total weight'} that day.</span>}</span><ChevronRight size={17} className="text-muted-foreground shrink-0"/></button>)}</div></section>}
    {merged.length>0&&<p className="hint px-1">Includes merged entries: {merged.map(e=>e.name).join(', ')}.</p>}

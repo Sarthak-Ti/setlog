@@ -192,6 +192,21 @@ textarea.field{display:block;resize:vertical;line-height:1.5}
 .dock-time{font-size:26px;font-weight:700;line-height:1.1}
 @media(min-width:900px){.dock{left:max(280px,calc(50vw - 256px));right:auto;width:360px;bottom:24px}}
 
+.exercise-note{display:flex;gap:9px;width:calc(100% - 12px);margin:0 6px 8px;padding:9px 12px;border-radius:12px;background:var(--primary-soft);text-align:left;font-size:14.5px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.exercise-note svg{flex-shrink:0;margin-top:2px;color:var(--primary)}
+
+/* Weekly sets by muscle */
+.volume-item+.volume-item{border-top:1px solid var(--border)}
+.volume-row{display:grid;grid-template-columns:88px minmax(0,1fr) 38px 16px;gap:10px;align-items:center;width:100%;min-height:46px;text-align:left;font-size:15px}
+.volume-track{position:relative;height:12px}
+.volume-track span{position:absolute;inset:0 auto 0 0;border-radius:0 4px 4px 0;background:var(--primary)}
+.volume-track span.is-low{background:var(--muted-foreground)}
+.volume-track i{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--foreground);opacity:.35}
+.volume-value{text-align:right;font-weight:650}
+.volume-from{margin:0 0 10px;padding:0;list-style:none}
+.volume-from button{display:flex;justify-content:space-between;gap:12px;width:100%;min-height:38px;align-items:center;padding:4px 26px 4px 12px;border-radius:10px;text-align:left;font-size:14px;color:var(--muted-foreground)}
+.volume-from button:hover{background:var(--field)}
+
 /* Queue */
 .queue-direct{position:relative}
 .queue-slot{position:relative;margin-bottom:8px;border-radius:18px;transition:transform 170ms ease;isolation:isolate}

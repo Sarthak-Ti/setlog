@@ -11,19 +11,22 @@ import QueueList from './queue-list';
 import RestartQueue from './restart-queue';
 import { SettingsSheet, TimerSheet } from './settings-sheet';
 import { PageBar, Segmented, Sheet, Toggle } from './kit';
+import { MusclesSheet, NoteSheet } from './exercise-about';
 import { TimerDock, secondsLeft } from './clock';
 import { registerOffline } from '@/lib/pwa';
 import { prettyDate } from '@/lib/format';
 import { loadState, currentSync, storageScope } from '@/lib/storage';
 import { equal } from '@/lib/sync-merge';
 import { useSyncStatus } from './cloud-panel';
-import { activeExercises, canonicalExerciseId, overallPlan, saveOverallPlan, saveDraftRoutine, restartPlan, mergeExercises, updateSavedSession, deleteExercise, deleteSession, errorText, renameExercise, type PlanDay } from '@/lib/workouts';
+import { activeExercises, canonicalExerciseId, saveDraftRoutine, restartPlan, mergeExercises, updateSavedSession, deleteExercise, deleteSession, errorText, renameExercise, addExercise, allPlans, deletePlan, savePlan, updateExercise, usePlan, type Plan, type PlanDay } from '@/lib/workouts';
 const ExercisePicker=lazy(()=>import('./exercise-picker'));
 const WorkoutPicker=lazy(()=>import('./workout-picker'));
 const ExerciseLibrary=lazy(()=>import('./exercise-library'));
 const SessionEditor=lazy(()=>import('./session-editor'));
+const Plans=lazy(()=>import('./plans'));
+const MuscleVolume=lazy(()=>import('./muscle-volume'));
 const OverallPlan=lazy(()=>import('./overall-plan'));
-import { type AppState, type Session, type Entry, type QueueItem, type WorkoutSet, uid, chooseWorkout, viewWorkout, makeDraft, makeEntry, resizeSets, applyCycleEdits, appendWorkout, removeQueueWorkout, createWorkoutTemplate, toggleCompletedSet, finishWorkout, takeExtraRest, parseBackup, backupJSON, historyCSV, setCount } from '@/lib/workouts';
+import { type AppState, type Session, type Entry, type QueueItem, type WorkoutSet, chooseWorkout, viewWorkout, makeDraft, makeEntry, resizeSets, applyCycleEdits, appendWorkout, removeQueueWorkout, createWorkoutTemplate, toggleCompletedSet, finishWorkout, takeExtraRest, parseBackup, backupJSON, historyCSV, setCount } from '@/lib/workouts';
 
 type Confirm={title:string;description:string;action:string;run:()=>void;danger?:boolean};
 const todayText=()=>new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
@@ -37,7 +40,7 @@ export default function WorkoutApp(){
  const [loadError,setLoadError]=useState(''),[saveStatus,setSaveStatus]=useState('Saved on this device'),[saveError,setSaveError]=useState(false),[fallback,setFallback]=useState(false);
  const notebook=useRef(currentSync());
  const saveChain=useRef(Promise.resolve()),queued=useRef<{next:AppState;previous:AppState;done:Promise<void>}|null>(null),channel=useRef<BroadcastChannel|null>(null);
- const [planOpen,setPlanOpen]=useState(false);
+ const [plansOpen,setPlansOpen]=useState(false),[planEdit,setPlanEdit]=useState<{plan:Plan;isNew:boolean}|null>(null),[switchTo,setSwitchTo]=useState<string|null>(null),[volumeOpen,setVolumeOpen]=useState(false),[about,setAbout]=useState<{type:'note'|'muscles';id:string}|null>(null);
  const [viewQueueId,setViewQueueId]=useState<string|null>(null);
  const viewedWorkout=useMemo(()=>state?viewWorkout(state,viewQueueId):null,[state,viewQueueId]);
  const [tab,setTab]=useState('today'),[settingsOpen,setSettingsOpen]=useState(false),[timerOpen,setTimerOpen]=useState(false),[picker,setPicker]=useState<{swapId?:string}|null>(null),[restartOpen,setRestartOpen]=useState(false);
@@ -91,7 +94,7 @@ export default function WorkoutApp(){
   toast.success(message,{duration:8000,action:{label:'Undo',onClick:()=>{if(stateRef.current!==saved){toast(stale);return;}commit(()=>before);toast('Restored');}}});
   return saving;
  };
- const restartFrom=(dayId:string,day:number,prepare:(s:AppState)=>AppState=s=>s)=>{commitWithUndo(s=>restartPlan(prepare(s),dayId),`Queue restarted from Day ${day}`);setRestartOpen(false);setPlanOpen(false);setViewQueueId(null);setRestDone(false);setTab('today');window.scrollTo(0,0);};
+ const restartFrom=(dayId:string,day:number,prepare:(s:AppState)=>AppState=s=>s,message=`Queue restarted from Day ${day}`)=>{commitWithUndo(s=>restartPlan(prepare(s),dayId),message);setRestartOpen(false);setSwitchTo(null);setPlansOpen(false);setPlanEdit(null);setViewQueueId(null);setRestDone(false);setTab('today');window.scrollTo(0,0);};
  const startTimer=(seconds:number)=>{enableAudio();setRestDone(false);fired.current=null;commit(s=>({...s,timer:{duration:seconds,endsAt:Date.now()+seconds*1000,pausedRemaining:null}}));};
  const updateDraft=(fn:(d:Session,s:AppState)=>Session,start=true)=>commit(s=>s.draft?{...s,draft:fn({...s.draft,startedAt:start?(s.draft.startedAt??new Date().toISOString()):s.draft.startedAt},s)}:s);
  const updateEntry=(id:string,fn:(e:Entry)=>Entry)=>updateDraft(d=>({...d,entries:d.entries.map(e=>e.id===id?fn(e):e)}));
@@ -115,8 +118,11 @@ export default function WorkoutApp(){
  const repeatWorkout=(queueId:string)=>{
   try{commit(s=>{const at=s.queue.findIndex(q=>q.id===queueId);return at<0?s:appendWorkout(s,s.queue[at].templateId,at);});toast.success('Workout repeated in this cycle');}catch(e){toast.error(errorText(e));}
  };
- const createSavedWorkout=(name:string,exercises:string[])=>{
-  try{commit(s=>createWorkoutTemplate(s,name,exercises));toast.success('Workout saved to your library. Your cycle is unchanged.');return true;}catch(e){toast.error(errorText(e));return false;}
+ const createSavedWorkout=(name:string,exercises:string[],quiet=false)=>{
+  try{commit(s=>createWorkoutTemplate(s,name,exercises));if(!quiet)toast.success('Workout saved. Your queue is unchanged.');return stateRef.current!.templates.at(-1)!.id;}catch(e){toast.error(errorText(e));return null;}
+ };
+ const createExercise=(name:string)=>{
+  try{let id='';commit(s=>{const added=addExercise(s,name);id=added.id;return added.state;});return id;}catch(e){toast.error(errorText(e));return null;}
  };
  const choose=(id:string)=>{
   if(id===stateRef.current?.draft?.queueId){setViewQueueId(null);setTab('today');return;}
@@ -137,7 +143,7 @@ export default function WorkoutApp(){
  const saveTemplate=()=>setConfirm({title:'Save this routine?',description:'This exercise order and set count will be used for future sessions of this workout and its plan day. Existing history will stay unchanged.',action:'Save routine',run:()=>{commit(saveDraftRoutine);toast.success('Routine updated');}});
  const selectExercise=(id:string|null,name:string)=>{
   const p=picker;if(!p)return;
-  commit(s=>{let next=s,exId=id;if(!exId){const existing=s.library.find(e=>e.name.toLowerCase()===name.toLowerCase());if(existing)exId=existing.id;else{const ex={id:uid(),name,step:5,perHand:false};next={...s,library:[...s.library,ex]};exId=ex.id;}}
+  commit(s=>{const found=id?{state:s,id}:addExercise(s,name),next=found.state,exId=found.id;
    if(!next.draft)return next;
    // A swap keeps the number of sets you had planned.
    const entry=makeEntry(next,exId,next.draft.templateId,next.draft.entries.find(e=>e.id===p.swapId)?.sets.length);return {...next,draft:{...next.draft,startedAt:next.draft.startedAt??new Date().toISOString(),entries:p.swapId?next.draft.entries.map(e=>e.id===p.swapId?entry:e):[...next.draft.entries,entry]}};
@@ -164,7 +170,13 @@ export default function WorkoutApp(){
  const swap=(entry:Entry)=>{const run=()=>setPicker({swapId:entry.id});if(entry.sets.some(s=>s.completed))setConfirm({title:'Swap this exercise?',description:'Its current sets will be replaced with the new exercise’s suggestions.',action:'Choose replacement',run});else run();};
  const askDelete=(id:string)=>{const name=state.library.find(e=>e.id===id)!.name;setConfirm({title:`Delete ${name}?`,description:'It will be removed from your exercise library. Nothing has been logged for it.',action:'Delete exercise',danger:true,run:()=>{try{commitWithUndo(s=>deleteExercise(s,id),`${name} deleted`);}catch(e){toast.error(errorText(e));}}});};
  const askMerge=(source:string,target:string)=>setConfirm({title:'Merge these exercises?',description:`${state.library.find(e=>e.id===source)!.name} will join ${state.library.find(e=>e.id===target)!.name}. Logged sets stay as they are. A backup will download first.`,action:'Back up & merge',run:()=>{try{exportData(stateRef.current!);commit(s=>mergeExercises(s,source,target));toast.success('Exercise histories combined');}catch(e){toast.error(errorText(e));}}});
- const checkedPlan=(s:AppState,days:PlanDay[],original:PlanDay[])=>{if(!equal(overallPlan(s),original))throw new Error('Your plan changed elsewhere. Close and reopen it before saving.');return saveOverallPlan(s,days);};
+ const checkedPlan=(s:AppState,days:PlanDay[],original:PlanDay[])=>{
+  const {plan,isNew}=planEdit!;if(isNew)return savePlan(s,{...plan,days});
+  const now=allPlans(s).find(p=>p.id===plan.id);if(!now||!equal(now.days,original))throw new Error('This plan changed elsewhere. Close and reopen it before saving.');return savePlan(s,{...now,days});
+ };
+ const plans=allPlans(state),aboutExercise=state.library.find(e=>e.id===about?.id);
+ const askDeletePlan=(plan:Plan)=>setConfirm({title:`Delete ${plan.name}?`,description:'Its days are removed. Your workouts, exercises and history stay.',action:'Delete plan',danger:true,run:()=>{try{commitWithUndo(s=>deletePlan(s,plan.id),`${plan.name} deleted`);}catch(e){toast.error(errorText(e));}}});
+ const showNote=(id:string)=>setAbout({type:'note',id}),showMuscles=(id:string)=>setAbout({type:'muscles',id});
  const needsReview=cloudStatus?.phase==='error'||cloudStatus?.phase==='conflict';
  const tools=<><button type="button" className="icon-btn" aria-label="Rest timer" onClick={()=>setTimerOpen(true)}><Timer size={22}/></button><button type="button" className="icon-btn" aria-label={needsReview?'Settings: cloud sync needs attention':'Settings'} onClick={()=>setSettingsOpen(true)}><Settings size={22}/>{needsReview&&<span className="sync-dot"/>}</button></>;
  return <div className={`app ${activeTimer?'has-timer':''}`}><Tabs.Root value={tab} onValueChange={setTab}>
@@ -175,28 +187,34 @@ export default function WorkoutApp(){
    <TodayView state={state} draft={viewedWorkout} saveStatus={saveStatus} onView={view} onChoose={choose} onUpdate={updateDraft}
     onSet={(entry,setId,change)=>updateEntry(entry.id,e=>({...e,sets:e.sets.map(s=>s.id===setId?{...s,...change,...('weight' in change?{weightEdited:true}:{})}:s)}))} onToggleSet={toggleSet} onSetCount={changeSetCount}
     onAddExercise={()=>setPicker({})} onSwap={swap} onRemoveEntry={removeEntry} onWeight={entry=>setOptionEntry(entry.id)}
-    onFinish={finish} onSaveRoutine={saveTemplate} onReset={resetWorkout} onExtraRest={extraRest} onSession={setHistoryDetail} onRestart={()=>setRestartOpen(true)} onAddWorkout={()=>setWorkoutPickerOpen(true)}/></Tabs.Content>
-  <Tabs.Content value="queue"><PageBar title="Queue" detail={`Cycle ${state.cycle} · ${state.queue.length} left`}>{tools}</PageBar><div className="stack">
-   <div className="grid grid-cols-3 gap-2"><Button variant="outline" className="px-2" onClick={()=>setWorkoutPickerOpen(true)}><Plus size={18}/>Add</Button><Button variant="outline" className="px-2" onClick={()=>setRestartOpen(true)}><RotateCcw size={18}/>Restart</Button><Button variant="outline" className="px-2" onClick={()=>setPlanOpen(true)}><CalendarCog size={18}/>Plan</Button></div>
+    onFinish={finish} onSaveRoutine={saveTemplate} onReset={resetWorkout} onExtraRest={extraRest} onSession={setHistoryDetail} onRestart={()=>setRestartOpen(true)} onAddWorkout={()=>setWorkoutPickerOpen(true)} onNote={showNote}/></Tabs.Content>
+  <Tabs.Content value="queue"><PageBar title="Queue" detail={`${plans.length>1?`${plans[0].name} · `:''}Cycle ${state.cycle} · ${state.queue.length} left`}>{tools}</PageBar><div className="stack">
+   <div className="grid grid-cols-3 gap-2"><Button variant="outline" className="px-2" onClick={()=>setWorkoutPickerOpen(true)}><Plus size={18}/>Add</Button><Button variant="outline" className="px-2" onClick={()=>setRestartOpen(true)}><RotateCcw size={18}/>Restart</Button><Button variant="outline" className="px-2" onClick={()=>setPlansOpen(true)}><CalendarCog size={18}/>Plans</Button></div>
    {state.queue.length?<QueueList items={state.queue} templates={state.templates} currentId={state.draft?.queueId??null} activeId={state.draft?.startedAt?state.draft.queueId:null} onReorder={reorderQueue} onRemove={removeWorkout} onRepeat={repeatWorkout} onChoose={choose} onPreview={view}/>:<section className="card empty"><ListOrdered size={34} className="text-primary"/><h2>Nothing in your queue</h2><p>Restart your plan, or add a saved workout.</p></section>}
    <p className="hint px-1">Tap a workout for options, drag the handle to reorder, or swipe left to remove. Your plan starts over after the last one.</p>
   </div></Tabs.Content>
-  <Tabs.Content value="history"><PageBar title="History">{tools}</PageBar><HistoryView state={state} onSession={setHistoryDetail}/></Tabs.Content>
-  <Tabs.Content value="exercises"><Suspense fallback={<PageBar title="Exercises">{tools}</PageBar>}><ExerciseLibrary state={state} tools={tools} onSession={setHistoryDetail} onRename={(id,name)=>{commit(s=>renameExercise(s,id,name));toast.success('Exercise renamed');}} onDelete={askDelete} onMerge={askMerge}/></Suspense></Tabs.Content>
+  <Tabs.Content value="history"><PageBar title="History">{tools}</PageBar><HistoryView state={state} onVolume={()=>setVolumeOpen(true)} onSession={setHistoryDetail}/></Tabs.Content>
+  <Tabs.Content value="exercises"><Suspense fallback={<PageBar title="Exercises">{tools}</PageBar>}><ExerciseLibrary state={state} tools={tools} onSession={setHistoryDetail} onRename={(id,name)=>{commit(s=>renameExercise(s,id,name));toast.success('Exercise renamed');}} onDelete={askDelete} onMerge={askMerge} onNote={showNote} onMuscles={showMuscles}/></Suspense></Tabs.Content>
  </Tabs.Root>
  {activeTimer&&<TimerDock timer={state.timer} done={restDone} onOpen={()=>setTimerOpen(true)} onToggle={()=>{const left=secondsLeft(stateRef.current!.timer)??0;if(stateRef.current!.timer.endsAt)commit(s=>({...s,timer:{...s.timer,endsAt:null,pausedRemaining:left}}));else startTimer(left||90);}} onAdd={()=>commit(s=>({...s,timer:s.timer.endsAt?{...s.timer,endsAt:s.timer.endsAt+30000}:{...s.timer,pausedRemaining:(s.timer.pausedRemaining??0)+30}}))} onDismiss={()=>{setRestDone(false);commit(stopTimer);}}/>}
  <Suspense fallback={null}>
   {picker&&<ExercisePicker state={state} swapping={!!picker.swapId} onClose={()=>setPicker(null)} onSelect={selectExercise}/>}
-  {workoutPickerOpen&&<WorkoutPicker state={state} onClose={()=>setWorkoutPickerOpen(false)} onAdd={addSavedWorkout} onCreate={createSavedWorkout}/>}
+  {workoutPickerOpen&&<WorkoutPicker state={state} onClose={()=>setWorkoutPickerOpen(false)} onAdd={addSavedWorkout} onCreate={createSavedWorkout} onCreateExercise={createExercise}/>}
  </Suspense>
- {restartOpen&&<RestartQueue state={state} onClose={()=>setRestartOpen(false)} onRestart={(id,day)=>{try{restartFrom(id,day);}catch(e){toast.error(errorText(e));}}}/>}
  {options&&<Sheet title="Weight settings" description={options.name} onClose={()=>setOptionEntry(null)}><p className="label">+ and − change weight by</p><Segmented label="Weight step" value={options.step} onChange={step=>setOption({step})} options={[...new Set([1,2.5,5,10,options.step])].sort((a,b)=>a-b).map(n=>({id:n,name:`${n} lbs`}))}/><div className="mt-3"><Toggle label="Weight is per hand" detail="For dumbbells, log the weight of one." checked={options.perHand} onChange={perHand=>setOption({perHand})}/></div><p className="hint mt-2">Used for this exercise from now on. Past logs stay the same.</p></Sheet>}
  {timerOpen&&<TimerSheet state={state} onClose={()=>setTimerOpen(false)} onStart={startTimer} onChange={changeSettings}/>}
  {settingsOpen&&<SettingsSheet state={state} offlineReady={offlineReady} persistent={persistent} installPrompt={!!installPrompt} onClose={()=>setSettingsOpen(false)} onChange={changeSettings} onExport={kind=>exportData(state,kind)} onImport={()=>fileInput.current?.click()} onPersist={async()=>{const ok=await navigator.storage?.persist?.();setPersistent(!!ok);toast(ok?'Your data is protected':'Your browser said no for now. Keep exporting backups.');}} onInstall={async()=>{await installPrompt.prompt();setInstallPrompt(null);}}/>}
  <Suspense fallback={null}>
-  {planOpen&&<OverallPlan state={state} onDiscard={discard} onClose={()=>setPlanOpen(false)} onSession={setHistoryDetail} onSave={async(days,original)=>{await commit(s=>checkedPlan(s,days,original));toast.success('Overall plan saved');}} onRestart={(days,original,id)=>setConfirm({title:`Restart from day ${days.findIndex(d=>d.id===id)+1}?`,description:'This saves your plan and starts a new cycle from that day. The rest of the queue and any unfinished workout will be replaced. Your history stays.',action:'Restart queue',run:()=>{try{restartFrom(id,days.findIndex(d=>d.id===id)+1,s=>checkedPlan(s,days,original));}catch(e){toast.error(errorText(e));}}})}/>}
+  {plansOpen&&<Plans state={state} onClose={()=>setPlansOpen(false)} onEdit={(plan,isNew)=>setPlanEdit({plan,isNew})} onSwitch={setSwitchTo} onRename={(plan,name)=>{commit(s=>savePlan(s,{...allPlans(s).find(p=>p.id===plan.id)!,name}));}} onDelete={askDeletePlan}/>}
+  {planEdit&&<OverallPlan key={planEdit.plan.id} state={state} plan={planEdit.plan} isNew={planEdit.isNew} active={planEdit.plan.id===plans[0].id} onDiscard={discard} onClose={()=>setPlanEdit(null)} onSession={setHistoryDetail} onCreateWorkout={(name,ids)=>createSavedWorkout(name,ids,true)} onCreateExercise={createExercise} onMuscles={showMuscles}
+   onSave={async(days,original)=>{const {plan,isNew}=planEdit;await commit(s=>checkedPlan(s,days,original));if(isNew)toast.success(`${plan.name} saved`,{duration:8000,action:{label:'Switch to it',onClick:()=>setSwitchTo(plan.id)}});else toast.success('Plan saved');}}
+   onRestart={(days,original,id)=>{const day=days.findIndex(d=>d.id===id)+1,{plan}=planEdit,inUse=plan.id===plans[0].id;setConfirm({title:inUse?`Restart from day ${day}?`:`Switch to ${plan.name}?`,description:`This saves the plan and starts a new cycle from day ${day}. The rest of your queue and any unfinished workout will be replaced. Your history stays.`,action:inUse?'Restart queue':'Switch plan',run:()=>{try{restartFrom(id,day,s=>usePlan(checkedPlan(s,days,original),plan.id),inUse?undefined:`Switched to ${plan.name}`);}catch(e){toast.error(errorText(e));}}});}}/>}
+  {volumeOpen&&<MuscleVolume state={state} onClose={()=>setVolumeOpen(false)} onMuscles={showMuscles}/>}
   {historyDetail&&<SessionEditor key={historyDetail.id} session={historyDetail} state={state} onDelete={removeSession} onDiscard={discard} onClose={()=>setHistoryDetail(null)} onSave={async(original,edited,extra,originalExtra)=>{await commit(s=>updateSavedSession(s,original,edited,extra,originalExtra));toast.success('Workout updated');}}/>}
  </Suspense>
+ {(restartOpen||switchTo)&&<RestartQueue state={state} planId={switchTo??undefined} onClose={()=>{setRestartOpen(false);setSwitchTo(null);}} onRestart={(id,day)=>{const plan=plans.find(p=>p.id===switchTo);try{restartFrom(id,day,s=>plan?usePlan(s,plan.id):s,plan&&`Switched to ${plan.name}`);}catch(e){toast.error(errorText(e));}}}/>}
+ {aboutExercise&&about!.type==='note'&&<NoteSheet exercise={aboutExercise} onClose={()=>setAbout(null)} onSave={note=>{commit(s=>updateExercise(s,aboutExercise.id,{note}));}}/>}
+ {aboutExercise&&about!.type==='muscles'&&<MusclesSheet exercise={aboutExercise} onClose={()=>setAbout(null)} onChange={muscles=>{commit(s=>updateExercise(s,aboutExercise.id,{muscles}));}}/>}
  {fileControl}{confirmControl}<Toaster position="bottom-center" offset={{bottom:activeTimer?104:24}} mobileOffset={{bottom:`calc(${activeTimer?148:80}px + env(safe-area-inset-bottom))`}}/>
  </div>;
 }

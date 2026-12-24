@@ -23,20 +23,33 @@ function records<T extends {id:string}>(base:T[],local:T[],remote:T[],label:stri
  }
  return result;
 }
+/**
+ * Versions before 2.3 drop fields they don't know when they save. If one of them wrote the
+ * cloud copy, put those fields back from the last copy this device synced.
+ */
+export function restoreDropped(base:AppState|null,remote:AppState):AppState{
+ if(!base?.features||remote.features)return remote;
+ const known=new Map(base.library.map(e=>[e.id,e])),ids=new Set(remote.library.map(e=>e.id)),templates=new Set(remote.templates.map(t=>t.id));
+ const otherPlans=base.otherPlans?.map(p=>({...p,days:p.days.filter(d=>templates.has(d.templateId)).map(d=>({...d,exercises:d.exercises.filter(e=>ids.has(e.exerciseId))}))})).filter(p=>p.days.length);
+ return {...remote,features:base.features,planId:base.planId,planName:base.planName,otherPlans,library:remote.library.map(e=>{const old=known.get(e.id);return old?{...e,note:old.note,muscles:old.muscles}:e;})};
+}
 export function mergeNotebooks(base:AppState|null,local:AppState,remote:AppState):AppState{
  if(!base){if(equal(local,remote))return local;throw new SyncConflict(['this notebook']);}
  const active=(s:AppState)=>({queue:s.queue,cycle:s.cycle,draft:s.draft});
  const current=value(active(base),active(local),active(remote),'the current workout or queue');
- const plan=(s:AppState)=>({defaultOrder:s.defaultOrder,...(s.planDays?{planDays:s.planDays}:{})});
+ // Every key is listed, so taking one side also takes the fields it has cleared.
+ const plan=(s:AppState)=>({defaultOrder:s.defaultOrder,planDays:s.planDays,planId:s.planId,planName:s.planName,otherPlans:s.otherPlans});
  const split=value(plan(base),plan(local),plan(remote),'the overall plan');
  const settings={...local.settings};
  for(const key of Object.keys(settings) as (keyof typeof settings)[]){(settings as Record<string,unknown>)[key]=value(base.settings[key],local.settings[key],remote.settings[key],'settings');}
- return parseState({...local,...current,settings,
+ const merged:AppState={...local,...current,settings,
   library:records(base.library,local.library,remote.library,'the exercise library'),
   templates:records(base.templates,local.templates,remote.templates,'saved routines'),
   ...split,
   history:records(base.history,local.history,remote.history,'a completed workout').sort((a,b)=>b.completedAt!.localeCompare(a.completedAt!)||a.id.localeCompare(b.id)),
   // Rest timers are transient and stay with this device.
   timer:local.timer,
- });
+ };
+ for(const key of ['planDays','planId','planName','otherPlans'] as const)if(merged[key]===undefined)delete merged[key];
+ return parseState(merged);
 }

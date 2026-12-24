@@ -13,7 +13,7 @@ type Props={
  onView:(queueId:string|null)=>void;onChoose:(queueId:string)=>void;onUpdate:(fn:(d:Session,s:AppState)=>Session)=>void;
  onSet:(entry:Entry,setId:string,change:Partial<WorkoutSet>)=>void;onToggleSet:(entry:Entry,set:WorkoutSet)=>void;onSetCount:(entry:Entry,count:number)=>void;
  onAddExercise:()=>void;onSwap:(entry:Entry)=>void;onRemoveEntry:(entry:Entry)=>void;onWeight:(entry:Entry)=>void;
- onFinish:()=>void;onSaveRoutine:()=>void;onReset:()=>void;onExtraRest:()=>void;onSession:(session:Session)=>void;onRestart:()=>void;onAddWorkout:()=>void;
+ onFinish:()=>void;onSaveRoutine:()=>void;onReset:()=>void;onExtraRest:()=>void;onSession:(session:Session)=>void;onRestart:()=>void;onAddWorkout:()=>void;onNote:(exerciseId:string)=>void;
 };
 export default function TodayView(p:Props){
  const {state,draft}=p,[menu,setMenu]=useState(false);
@@ -36,7 +36,7 @@ export default function TodayView(p:Props){
   </section>
   {preview?<><div className="flex gap-2"><Button className="flex-1" onClick={()=>p.onChoose(draft.queueId!)}>Do this today</Button><Button variant="outline" className="flex-1" onClick={()=>p.onView(null)}>Back to current</Button></div><WorkoutPreview session={draft} state={state}/></>:<>
    {strength&&<>
-    {draft.entries.map((entry,index)=><ExerciseCard key={entry.id} entry={entry} index={index} total={draft.entries.length} state={state} onSet={(id,change)=>p.onSet(entry,id,change)} onToggle={set=>p.onToggleSet(entry,set)} onSetCount={count=>p.onSetCount(entry,count)} onMove={delta=>p.onUpdate(d=>({...d,entries:move(d.entries,index,index+delta)}))} onSwap={()=>p.onSwap(entry)} onRemove={()=>p.onRemoveEntry(entry)} onOptions={()=>p.onWeight(entry)}/>)}
+    {draft.entries.map((entry,index)=><ExerciseCard key={entry.id} entry={entry} index={index} total={draft.entries.length} state={state} onSet={(id,change)=>p.onSet(entry,id,change)} onToggle={set=>p.onToggleSet(entry,set)} onSetCount={count=>p.onSetCount(entry,count)} onMove={delta=>p.onUpdate(d=>({...d,entries:move(d.entries,index,index+delta)}))} onSwap={()=>p.onSwap(entry)} onRemove={()=>p.onRemoveEntry(entry)} onOptions={()=>p.onWeight(entry)} onNote={p.onNote}/>)}
     <div className="grid gap-2"><Button variant="outline" onClick={p.onAddExercise}><Plus size={18}/>Add exercise</Button>
     {optional.length>0&&<div className="chips wrap">{optional.map(e=><button type="button" className="chip" key={e.exerciseId} onClick={()=>p.onUpdate((d,s)=>({...d,entries:[...d.entries,makeEntry(s,e.exerciseId,d.templateId,e.sets)]}))}><Plus size={16}/><span className="truncate">{state.library.find(x=>x.id===e.exerciseId)!.name} (optional)</span></button>)}</div>}</div>
     {draft.extraCardio?<section className="card card-pad"><div className="flex items-center gap-3 mb-4"><KindTile kind="cardio"/><h3 className="font-semibold flex-1">Extra cardio</h3><Button variant="ghost" size="sm" onClick={()=>p.onUpdate(({extraCardio,...rest})=>rest)}>Remove</Button></div><CardioFields state={state} value={draft.extraCardio} onChange={extraCardio=>p.onUpdate(d=>({...d,extraCardio}))}/></section>:<Button variant="outline" onClick={()=>p.onUpdate((d,s)=>({...d,extraCardio:blankCardio(s)}))}><Activity size={18}/>Add cardio</Button>}
