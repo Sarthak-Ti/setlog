@@ -25,7 +25,11 @@ export default function NumberField({
   ...props
 }: Props) {
   const [text, setText] = useState<string | null>(null),
-    sent = useRef(value);
+    sent = useRef(value),
+    /** From focus until you type or tap again. Typing then replaces the whole number. */
+    fresh = useRef(false),
+    input = useRef<HTMLInputElement>(null),
+    focused = text !== null;
   const show = (v: number | null) => (v === null ? '' : String(v));
   const send = (v: number | null) => {
     sent.current = v;
@@ -38,9 +42,20 @@ export default function NumberField({
       setText(t => (t === null ? null : show(value)));
     }
   }, [value]);
+  // Safari places the cursor just after the tap, which would drop the selection.
+  useEffect(() => {
+    if (!focused) return;
+    const reselect = () => {
+      const field = input.current;
+      if (fresh.current && field && field.selectionStart === field.selectionEnd) field.select();
+    };
+    document.addEventListener('selectionchange', reselect);
+    return () => document.removeEventListener('selectionchange', reselect);
+  }, [focused]);
   return (
     <input
       {...props}
+      ref={input}
       type="text"
       inputMode={integer ? 'numeric' : 'decimal'}
       autoComplete="off"
@@ -49,12 +64,15 @@ export default function NumberField({
       onFocus={e => {
         sent.current = value;
         setText(show(value));
-        const input = e.currentTarget;
-        requestAnimationFrame(() => {
-          if (document.activeElement === input) input.select();
-        });
+        fresh.current = true;
+        e.currentTarget.select();
+      }}
+      onPointerDown={() => {
+        // This comes before focus on the first tap, so only a second one places the cursor.
+        fresh.current = false;
       }}
       onChange={e => {
+        fresh.current = false;
         const next = e.target.value.replace(',', '.').trim();
         if (!(integer ? /^\d*$/ : /^\d*\.?\d*$/).test(next)) return;
         const n = Number(next);
@@ -73,6 +91,9 @@ export default function NumberField({
         setText(null);
       }}
       onKeyDown={e => {
+        const edits = e.key === 'Backspace' || (e.key.length === 1 && !e.ctrlKey && !e.metaKey);
+        if (fresh.current && edits) e.currentTarget.select();
+        fresh.current = false;
         if (e.key === 'Enter') {
           e.preventDefault();
           e.currentTarget.blur();

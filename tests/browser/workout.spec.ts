@@ -141,3 +141,27 @@ test('previews, the last workout, and extra rest days', async ({ open }) => {
   }
   await expect(page.getByText(/already logged/).first()).toBeVisible();
 });
+
+test('typing right after tapping a number keeps every digit, even on a slow phone', async ({ open }) => {
+  const app = await open(upNext(notebook(), 'push-a')),
+    weight = app.page.getByLabel(/set 1 weight$/).first();
+  await app.page.evaluate(() => {
+    window.requestAnimationFrame = run => window.setTimeout(() => run(performance.now()), 250);
+  });
+  await weight.click();
+  await weight.pressSequentially('2');
+  await app.page.waitForTimeout(400);
+  await weight.pressSequentially('2.5');
+  await expect(weight).toHaveValue('22.5');
+});
+
+test('a slow press selects a number, and a second tap places the cursor in it', async ({ open }) => {
+  const app = await open(upNext(notebook(), 'push-a')),
+    weight = app.page.getByLabel(/set 1 weight$/).first(),
+    selected = () => weight.evaluate((e: HTMLInputElement) => e.selectionEnd! - e.selectionStart!);
+  await weight.click({ delay: 200 });
+  await expect.poll(selected).toBe((await weight.inputValue()).length);
+  await app.page.waitForTimeout(600);
+  await weight.click();
+  await expect.poll(selected).toBe(0);
+});
